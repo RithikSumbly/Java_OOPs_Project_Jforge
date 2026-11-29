@@ -33,7 +33,7 @@ final class WindowActions {
         add("Compile", KeyEvent.VK_F9, 0, () -> ui.jobs.start(BuildJobs.Mode.COMPILE));
         add("Run", KeyEvent.VK_F5, 0, () -> ui.jobs.start(BuildJobs.Mode.RUN));
         add("Stop", KeyEvent.VK_F5, InputEvent.SHIFT_DOWN_MASK, ui.jobs::stop);
-        add("Run cases", KeyEvent.VK_F6, 0, () -> ui.jobs.start(BuildJobs.Mode.TEST));
+        add("Run Tests", KeyEvent.VK_F6, 0, () -> ui.jobs.start(BuildJobs.Mode.TEST));
         add("Source statistics", 0, 0, ui::statistics);
         add("Save snapshot", 0, 0, ui::snapshot);
         add("Restore snapshot", 0, 0, ui::restoreSnapshot);
@@ -49,7 +49,7 @@ final class WindowActions {
         for (String command : new String[]{"Save", "Save as", "Rename file", "Close tab", "Quit"}) file.add(get(command));
         group("Edit", "Undo", "Redo", "Find and replace");
         group("Project", "Refresh explorer", "Save snapshot", "Restore snapshot", "Source statistics");
-        group("Run", "Compile", "Run", "Stop", "Run cases");
+        group("Run", "Compile", "Run", "Stop", "Run Tests");
         group("View", "Console", "Problems", "Test cases", "History", "Switch light / dark");
         toolbar.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
         brand.setIcon(Theme.mark(30)); brand.setIconTextGap(9);
@@ -105,7 +105,7 @@ final class WindowActions {
         for (String s : new String[]{"Undo", "Redo"}) get(s).setEnabled(e != null && e.component().isEditable());
         get("Find and replace").setEnabled(e != null);
         get("Rename file").setEnabled(idle && e != null && e.file() != null);
-        for (String s : new String[]{"Compile", "Run", "Run cases"}) get(s).setEnabled(idle && (e != null || ui.project() != null));
+        for (String s : new String[]{"Compile", "Run", "Run Tests"}) get(s).setEnabled(idle && (e != null || ui.project() != null));
         get("Stop").setEnabled(!idle);
         get("Source statistics").setEnabled(e != null);
         get("Save snapshot").setEnabled(idle && ui.project() != null);

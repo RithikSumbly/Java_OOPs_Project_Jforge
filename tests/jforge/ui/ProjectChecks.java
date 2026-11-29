@@ -15,7 +15,7 @@ import javax.swing.*;
 public final class ProjectChecks {
     private static final class Answers extends Dialogs {
         Path path;
-        String answer, selected, newName, lastError = "";
+        String answer, selected, newName, lastError = "", lastChoice = "";
         LabCase caseForm;
         @Override boolean form(Component p, String title, Object content) {
             Object[] fields = (Object[])content;
@@ -34,6 +34,7 @@ public final class ProjectChecks {
         }
         @Override Path file(Component p, String title, Path start, boolean folder, boolean save) { Path result = path; path = null; return result; }
         @Override String choice(Component p, String title, String text, String preferred, String... options) {
+            lastChoice = text;
             String result = answer == null ? preferred : answer; answer = null; return result;
         }
         @Override String select(Component p, String title, String prompt, String[] values, String initial) {
@@ -130,6 +131,46 @@ public final class ProjectChecks {
     private void testButton(String caption) throws Exception {
         edt(() -> { control(ui.results.tests, JButton.class, b -> caption.equals(b.getText())).doClick(); return null; });
     }
+    private JButton closeButton(Editor editor) {
+        Container header = (Container)ui.tabs.getTabComponentAt(ui.tabs.indexOfComponent(editor));
+        return control(header, JButton.class, b -> "×".equals(b.getText()));
+    }
+    private void clickClose(Editor editor, String choice) throws Exception {
+        edt(() -> { answers.answer = choice; closeButton(editor).doClick(0); return null; });
+    }
+
+    private void checkBackgroundClose() throws Exception {
+        Path studentFile = temp.resolve("Student.java"), mainFile = temp.resolve("Main.java");
+        String original = "class Student {}\n", edited = "class Student { int id; }\n";
+        Files.writeString(studentFile, original);
+        Files.writeString(mainFile, "class Main {}\n");
+        open(studentFile);
+        Editor student = edt(ui::editor);
+        change(edited);
+        open(mainFile);
+        Editor active = edt(ui::editor);
+        change("class Main { int total; }\n");
+
+        clickClose(student, "Cancel");
+        check("Cancel on the background Student.java tab names Student.java and keeps both edits",
+                "Save changes to Student.java?".equals(answers.lastChoice) && Files.readString(studentFile).equals(original)
+                && edt(() -> ui.tabs.getTabCount() == 2 && ui.editor() == active && active.dirty()
+                        && ui.tabs.indexOfComponent(student) >= 0 && student.dirty() && student.text().equals(edited)));
+        clickClose(student, "Discard");
+        check("Discard on a background tab closes only that file and keeps its disk copy",
+                Files.readString(studentFile).equals(original)
+                && edt(() -> ui.tabs.getTabCount() == 1 && ui.editor() == active && active.dirty()));
+
+        open(studentFile);
+        Editor reopened = edt(ui::editor);
+        change(edited);
+        open(mainFile);
+        clickClose(reopened, "Save");
+        check("Save on a background tab writes only its own file",
+                Files.readString(studentFile).equals(edited) && Files.readString(mainFile).equals("class Main {}\n")
+                && edt(() -> ui.tabs.getTabCount() == 1 && ui.editor() == active && active.dirty()));
+        answers.answer = "Discard"; action("Close tab");
+    }
     private void capture(String filename) throws Exception {
         if (images == null) return;
         Files.createDirectories(images);
@@ -154,6 +195,17 @@ public final class ProjectChecks {
         Files.copy(sample.resolve("src/lab/Factorial.java"), helper);
         Files.copy(sample.resolve("jforge-cases.properties"), lab.resolve("jforge-cases.properties"));
         start();
+        checkBackgroundClose();
+        check("Run and Stop are adjacent and the test panel offers Run Tests with F6", edt(() -> {
+            JComponent toolbar = ui.actions.toolbar();
+            JButton run = control(toolbar, JButton.class, b -> "Run".equals(b.getText()));
+            JButton stop = control(toolbar, JButton.class, b -> "Stop".equals(b.getText()));
+            Container row = run.getParent();
+            return stop.getParent() == row && row.getComponentZOrder(stop) == row.getComponentZOrder(run) + 1
+                    && control(toolbar, JButton.class, b -> "Run Tests".equals(b.getText())) == null
+                    && control(ui.results.tests, JButton.class, b -> "Run Tests".equals(b.getText())) != null
+                    && KeyStroke.getKeyStroke("F6").equals(ui.actions.get("Run Tests").getValue(Action.ACCELERATOR_KEY));
+        }));
         Path hello = temp.resolve("Hello.java");
         action("New file");
         answers.path = hello;
@@ -193,7 +245,8 @@ public final class ProjectChecks {
         check("Save As creates an independent file", Files.exists(hello) && edt(() -> ui.editor().file().equals(copy.toRealPath())));
         answers.newName = "Renamed.java"; action("Rename file");
         check("Rename updates disk and tab", Files.exists(temp.resolve("Renamed.java")) && !Files.exists(copy)
-                && edt(() -> ui.editor().name().equals("Renamed.java")));
+                && edt(() -> ui.editor().name().equals("Renamed.java")
+                        && closeButton(ui.editor()).getAccessibleContext().getAccessibleName().equals("Close Renamed.java")));
         open(temp.resolve("Absent.java"));
         check("Missing source shows an error and preserves the tab", answers.lastError.contains("Cannot open source")
                 && edt(() -> ui.editor().name().equals("Renamed.java")));
@@ -251,26 +304,25 @@ public final class ProjectChecks {
                 && edt(() -> ui.results.getSelectedIndex() == 1 && ui.results.problems().get(0).message.contains("missing")));
         edt(() -> {
             JTable problems = control(ui.results, JTable.class, t -> "Level".equals(t.getColumnName(0)));
-            problems.setRowSelectionInterval(0, 0);
+            if (problems.getSelectedRow() < 0) throw new AssertionError("No compiler error selected.");
             problems.getActionMap().get("jump").actionPerformed(new ActionEvent(problems, 0, "jump"));
             return null;
         });
         check("Diagnostic navigation selects the reported file and line", edt(() -> ui.editor().file().equals(main.toRealPath())
                 && ui.editor().line() == ui.results.problems().get(0).line));
         capture("diagnostic");
-        change(valid); action("Save"); action("Run cases"); idle();
+        change(valid); action("Save"); testButton("Run Tests"); idle();
         check("Four independent sample cases pass including 20 factorial", edt(() -> ui.status().equals("4 of 4 cases passed.")
                 && ui.results.tests.status(3).equals("Passed")));
         capture("cases");
         open(helper);
         String correctHelper = Files.readString(helper);
         change(correctHelper.replace("long product", "int product"));
-        action("Run cases"); idle();
-        edt(() -> {
-            JTable tests = control(ui.results.tests, JTable.class, t -> "Case".equals(t.getColumnName(0)));
-            tests.setRowSelectionInterval(2, 2);
-            return null;
-        });
+        action("Run Tests"); idle();
+        check("A finished suite selects its first failing case and explains the mismatch", edt(() ->
+                control(ui.results.tests, JTable.class, t -> "Case".equals(t.getColumnName(0))).getSelectedRow() == 2
+                && control(ui.results.tests, JLabel.class, l ->
+                        "Token 2: expected \"6227020800\", got \"1932053504\"".equals(l.getText())) != null));
         check("An int accumulator fails both large factorial cases and exposes the 13 factorial overflow", edt(() ->
                 ui.status().equals("2 of 4 cases passed.") && ui.results.tests.status(2).equals("Failed")
                 && ui.results.tests.status(3).equals("Failed")
@@ -288,7 +340,7 @@ public final class ProjectChecks {
         List<LabCase> varied = List.of(new LabCase("Mismatch", "5\n", "121"), new LabCase("Exception", "21\n", ""));
         ui.store.saveCases(lab.toRealPath(), varied);
         edt(() -> { ui.results.tests.load(null); ui.results.tests.load(ui.scope()); return null; });
-        action("Run cases"); idle();
+        action("Run Tests"); idle();
         check("Mismatch and non-zero exit have distinct test results", edt(() -> ui.results.tests.status(0).equals("Failed")
                 && ui.results.tests.status(1).equals("Runtime error")));
         action("Run");
@@ -310,7 +362,7 @@ public final class ProjectChecks {
         action("Run");
         until(() -> ui.results.console.contents().contains("ready"));
         check("EDT stays responsive and duplicate builds are disabled during an infinite loop", edt(() -> ui.jobs.busy()
-                && !ui.actions.get("Run").isEnabled() && ui.actions.get("Stop").isEnabled()));
+                && !ui.actions.get("Run").isEnabled() && !closeButton(ui.editor()).isEnabled() && ui.actions.get("Stop").isEnabled()));
         action("Stop"); idle();
         check("Stop terminates an infinite child and restores Run", output().contains("Stopped") && edt(() -> ui.actions.get("Run").isEnabled()));
         String verbose = "public class Loop { public static void main(String[] a) { for(int i=0;i<40000;i++) System.out.println(\"long output line \" + i); } }";
@@ -336,6 +388,20 @@ public final class ProjectChecks {
         check("Exact keeps final newline and normalized mode compares tokens",
                 !LabCase.Comparison.EXACT.matches("1\n", "1") && LabCase.Comparison.EXACT.matches("1\r\n", "1\n")
                 && LabCase.Comparison.TOKENS.matches("2 \n 3", "2\t3") && !LabCase.Comparison.TOKENS.matches("2 3", "23"));
+        check("Exact difference locates a missing newline after a Unicode character",
+                LabCase.Comparison.EXACT.firstDifference("ok\r\n😀\n", "ok\n😀")
+                        .equals("Line 2, column 2: expected newline, got end of output"));
+        check("Token difference identifies extra output after matching tokens",
+                LabCase.Comparison.TOKENS.firstDifference("one", "one  two")
+                        .equals("Token 2: expected end of output, got \"two\""));
+        Path invalidSuite = Files.createDirectory(temp.resolve("negative-case-count"));
+        Files.writeString(invalidSuite.resolve("jforge-cases.properties"), "count=-1\n");
+        try {
+            ui.store.cases(invalidSuite);
+            throw new AssertionError("Negative case count was accepted.");
+        } catch (java.io.IOException ex) {
+            check("Negative case counts produce a readable file error", ex.getMessage().contains("zero or greater"));
+        }
         check("Comment statistics ignore quoted comment markers", JavaText.commentLines("String s=\"//\";\n/* start\nend */\n// last") == 3);
         String many = "/*" + "ordinary ".repeat(12000) + "*/";
         check("Long block comments tokenize without recursion overflow", JavaText.commentLines(many) == 1);

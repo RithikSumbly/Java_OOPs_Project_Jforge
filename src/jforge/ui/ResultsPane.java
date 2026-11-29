@@ -33,7 +33,7 @@ final class ResultsPane extends JTabbedPane {
         tests = new TestPane(store, dialogs, runCases);
         addTab("Console", console);
         JPanel problems = new JPanel(new BorderLayout());
-        JLabel hint = new JLabel("  Double-click a diagnostic to open its source.");
+        JLabel hint = new JLabel("  Double-click a problem or press Enter to open its source.");
         hint.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         problems.add(hint, BorderLayout.SOUTH);
         problems.add(tableScroll(issueTable));
@@ -78,6 +78,19 @@ final class ResultsPane extends JTabbedPane {
         setTitleAt(1, issues.isEmpty() ? "Problems" : "Problems (" + issues.size() + ")");
     }
     List<Build.Problem> problems() { return Collections.unmodifiableList(issues); }
+
+    void showBuildError() {
+        setSelectedIndex(1);
+        for (int i = 0; i < issues.size(); i++) {
+            if ("error".equals(issues.get(i).level)) {
+                int row = issueTable.convertRowIndexToView(i);
+                issueTable.setRowSelectionInterval(row, row);
+                issueTable.scrollRectToVisible(issueTable.getCellRect(row, 0, true));
+                issueTable.requestFocusInWindow();
+                break;
+            }
+        }
+    }
 
     void history() throws IOException {
         runs.setRowCount(0);

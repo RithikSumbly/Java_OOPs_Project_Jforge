@@ -56,7 +56,7 @@ final class BuildJobs {
                     if (!build.successful()) {
                         String message = "Build failed · " + build.problems().size() + " diagnostic(s)";
                         ui.results.console.append(message + "\n");
-                        SwingUtilities.invokeLater(() -> ui.results.setSelectedIndex(1));
+                        SwingUtilities.invokeLater(ui.results::showBuildError);
                         record(started, displayName(scope), "Failed", "Build failed", System.currentTimeMillis() - started, "");
                         post(message);
                         return;

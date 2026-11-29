@@ -59,14 +59,13 @@ public final class Workbench extends JPanel {
         horizontal = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tree, center);
         horizontal.setBorder(null);
         horizontal.setResizeWeight(0);
-        horizontal.setDividerLocation(215);
+        horizontal.setDividerLocation(205);
         tree.setMinimumSize(new Dimension(105, 60));
         center.setMinimumSize(new Dimension(280, 70));
         vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, horizontal, results);
         vertical.setBorder(null);
-        vertical.setResizeWeight(0.7);
-        vertical.setDividerLocation(380);
-        results.setMinimumSize(new Dimension(100, 100));
+        vertical.setResizeWeight(0.69);
+        results.setMinimumSize(new Dimension(100, 135));
         add(vertical);
         JPanel foot = new JPanel(new BorderLayout(10, 0));
         foot.setBorder(new EmptyBorder(7, 14, 7, 14));
@@ -154,6 +153,7 @@ public final class Workbench extends JPanel {
             Editor e = (Editor)tabs.getComponentAt(i);
             String title = e.name() + (e.dirty() ? "  •" : "");
             if (!tabs.getTitleAt(i).equals(title)) tabs.setTitleAt(i, title);
+            if (tabs.getTabComponentAt(i) instanceof EditorTab header) header.refresh(title);
         }
         if (current != null) {
             Path file = current.file();
@@ -182,8 +182,37 @@ public final class Workbench extends JPanel {
         return null;
     }
 
+    private final class EditorTab extends JPanel {
+        private final Editor editor;
+        private final JLabel label = new JLabel();
+        private final JButton close = new JButton("×");
+
+        EditorTab(Editor editor) {
+            super(new BorderLayout(4, 0));
+            this.editor = editor;
+            setOpaque(false);
+            add(label, BorderLayout.CENTER);
+            close.setContentAreaFilled(false);
+            close.setRequestFocusEnabled(false);
+            close.setBorder(new EmptyBorder(1, 5, 1, 5));
+            close.addActionListener(event -> closeTab(editor));
+            add(close, BorderLayout.EAST);
+        }
+
+        void refresh(String title) {
+            label.setText(title);
+            String description = "Close " + editor.name();
+            if (!description.equals(close.getToolTipText())) {
+                close.setToolTipText(description);
+                close.getAccessibleContext().setAccessibleName(description);
+            }
+            close.setEnabled(!jobs.busy());
+        }
+    }
+
     private void addEditor(Editor e) {
         tabs.addTab(e.name(), e);
+        tabs.setTabComponentAt(tabs.indexOfComponent(e), new EditorTab(e));
         tabs.setSelectedComponent(e);
         e.component().setEditable(!frozen);
         e.component().requestFocusInWindow();
@@ -332,17 +361,23 @@ public final class Workbench extends JPanel {
         for (Editor e : editors) {
             if (!e.dirty()) continue;
             tabs.setSelectedComponent(e);
-            String answer = dialogs.choice(this, "Unsaved source", "Save changes to " + e.name() + "?",
-                    "Save", "Save", "Discard", "Cancel");
-            if ("Discard".equals(answer)) continue;
-            if (!"Save".equals(answer) || !save(e, false)) return false;
+            if (!confirmUnsaved(e)) return false;
         }
         return true;
     }
 
-    void closeTab() {
-        Editor selected = editor();
-        if (selected != null && approveClose(List.of(selected))) tabs.remove(selected);
+    private boolean confirmUnsaved(Editor e) {
+        String answer = dialogs.choice(this, "Unsaved source", "Save changes to " + e.name() + "?",
+                "Save", "Save", "Discard", "Cancel");
+        return "Discard".equals(answer) || ("Save".equals(answer) && save(e, false));
+    }
+
+    void closeTab() { closeTab(editor()); }
+
+    private void closeTab(Editor target) {
+        if (target == null || jobs.busy() || tabs.indexOfComponent(target) < 0) return;
+        if (target.dirty() && !confirmUnsaved(target)) return;
+        tabs.remove(target);
         refreshEditor();
     }
     public void requestClose() {
@@ -473,7 +508,7 @@ public final class Workbench extends JPanel {
 
     void refreshTree() { tree.refresh(); }
     public void fitDividers() {
-        vertical.setDividerLocation(0.63);
-        horizontal.setDividerLocation(Math.min(220, Math.max(145, getWidth() / 5)));
+        vertical.setDividerLocation(vertical.getResizeWeight());
+        horizontal.setDividerLocation(Math.min(205, Math.max(145, getWidth() / 5)));
     }
 }

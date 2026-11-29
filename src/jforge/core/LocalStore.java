@@ -89,6 +89,7 @@ public final class LocalStore {
         List<LabCase> list = new ArrayList<>();
         try {
             int n = Integer.parseInt(p.getProperty("count", "0"));
+            if (n < 0) throw new IllegalArgumentException("Case count must be zero or greater.");
             for (int i = 0; i < n; i++) list.add(new LabCase(p.getProperty(i + ".name", ""),
                     p.getProperty(i + ".input", ""), p.getProperty(i + ".expected", "")));
         } catch (IllegalArgumentException ex) {

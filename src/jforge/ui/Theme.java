@@ -10,7 +10,7 @@ import javax.swing.plaf.metal.MetalLookAndFeel;
 import javax.swing.plaf.metal.DefaultMetalTheme;
 
 public final class Theme {
-    public static Color canvas, panel, soft, line, ink, muted, accent, wash, code, keyword, literal, comment, number;
+    public static Color canvas, panel, soft, line, ink, muted, accent, wash, code, keyword, literal, comment, number, problem;
     public static boolean dark;
     private Theme() {}
 
@@ -25,6 +25,7 @@ public final class Theme {
         ink = color(night ? "E7EFEC" : "20342B");
         muted = color(night ? "B0C1BD" : "51665D");
         accent = color(night ? "98DFC3" : "145E4C");
+        problem = color(night ? "FFB6AA" : "973D30");
         wash = color(night ? "344D46" : "DDEFE6");
         code = color(night ? "192227" : "FBFCFA");
         keyword = color(night ? "B5AAFF" : "6D469B");

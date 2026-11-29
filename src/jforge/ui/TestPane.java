@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.*;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 final class TestPane extends JPanel {
@@ -20,11 +21,15 @@ final class TestPane extends JPanel {
     };
     private final JTable table = new JTable(rows);
     private final JTextArea details = new JTextArea();
+    private final JTextArea expected = new JTextArea(), actual = new JTextArea();
+    private final JLabel difference = new JLabel();
+    private final JTabbedPane inspection = new JTabbedPane();
     private final JComboBox<LabCase.Comparison> comparison = new JComboBox<>(LabCase.Comparison.values());
     private final JSpinner timeout = new JSpinner(new SpinnerNumberModel(3, 1, 60, 1));
     private final JButton add = new JButton("Add"), edit = new JButton("Edit"), remove = new JButton("Remove");
-    private final JButton run = new JButton("Run cases");
+    private final JButton run = new JButton("Run Tests");
     private Path key;
+    private LabCase.Comparison resultComparison;
     private boolean busy;
 
     TestPane(LocalStore store, Dialogs dialogs, Runnable start) {
@@ -41,13 +46,30 @@ final class TestPane extends JPanel {
         table.setRowHeight(25);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setPreferredWidth(185);
-        details.setEditable(false);
-        details.setLineWrap(true);
-        details.setFont(Theme.mono(12));
-        details.setMargin(new Insets(6, 8, 6, 8));
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, ResultsPane.tableScroll(table), new JScrollPane(details));
+        table.getColumnModel().getColumn(1).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable grid, Object value,
+                    boolean selected, boolean focused, int row, int column) {
+                super.getTableCellRendererComponent(grid, value, selected, focused, row, column);
+                setForeground(selected ? grid.getSelectionForeground() : grid.getForeground());
+                if (results.size() > row && results.get(row) != null) {
+                    setFont(grid.getFont().deriveFont(Font.BOLD));
+                    if (!selected) setForeground("Passed".equals(value) ? Theme.accent : Theme.problem);
+                }
+                return this;
+            }
+        });
+        JPanel outputs = new JPanel(new GridLayout(1, 2, 6, 0));
+        outputs.add(outputPanel("Expected", expected));
+        outputs.add(outputPanel("Actual", actual));
+        JPanel comparisonView = new JPanel(new BorderLayout());
+        difference.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 6));
+        comparisonView.add(difference, BorderLayout.NORTH);
+        comparisonView.add(outputs);
+        inspection.addTab("Output", comparisonView);
+        inspection.addTab("Run details", textView(details));
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, ResultsPane.tableScroll(table), inspection);
         split.setBorder(null);
-        split.setResizeWeight(0.52);
+        split.setResizeWeight(0.36);
         add(split);
         add.addActionListener(e -> editCase(false));
         edit.addActionListener(e -> editCase(true));
@@ -58,8 +80,24 @@ final class TestPane extends JPanel {
             @Override public void mouseClicked(MouseEvent e) { if (e.getClickCount() == 2 && !busy) editCase(true); }
         });
         enableActions();
+        detail();
     }
 
+    private static JScrollPane textView(JTextArea area) {
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setFont(Theme.mono(12));
+        area.setMargin(new Insets(4, 6, 4, 6));
+        return new JScrollPane(area);
+    }
+    private static JPanel outputPanel(String title, JTextArea area) {
+        JLabel label = new JLabel(title);
+        label.setLabelFor(area);
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(label, BorderLayout.NORTH);
+        panel.add(textView(area));
+        return panel;
+    }
     void load(Path path) {
         if (java.util.Objects.equals(key, path)) return;
         try {
@@ -74,6 +112,8 @@ final class TestPane extends JPanel {
     }
 
     void reset(String status) {
+        resultComparison = comparison();
+        inspection.setSelectedIndex(0);
         rows.setRowCount(0);
         results.clear();
         for (LabCase c : cases) {
@@ -92,18 +132,36 @@ final class TestPane extends JPanel {
         detail();
     }
     void finishPending(String state) {
-        for (int i = 0; i < rows.getRowCount(); i++)
+        int firstIssue = -1;
+        for (int i = 0; i < rows.getRowCount(); i++) {
             if ("Queued".equals(rows.getValueAt(i, 1))) rows.setValueAt(state, i, 1);
+            if (firstIssue < 0 && results.get(i) != null && !"Passed".equals(status(i))) firstIssue = i;
+        }
+        if (firstIssue >= 0) {
+            table.setRowSelectionInterval(firstIssue, firstIssue);
+            table.scrollRectToVisible(table.getCellRect(firstIssue, 0, true));
+            inspection.setSelectedIndex("Runtime error".equals(status(firstIssue)) ? 1 : 0);
+        }
         detail();
     }
     private void detail() {
         int i = table.getSelectedRow();
-        if (i < 0 || i >= cases.size() || i >= results.size()) { details.setText(""); return; }
+        if (i < 0 || i >= cases.size() || i >= results.size()) {
+            difference.setText(key == null ? "Open a project or save a Java file to use test cases."
+                    : cases.isEmpty() ? "Click Add to enter an input and its expected output." : "");
+            difference.setToolTipText(null);
+            expected.setText(""); actual.setText(""); details.setText("");
+            return;
+        }
         LabCase c = cases.get(i);
         ProgramRun.Result r = results.get(i);
-        details.setText("Input\n" + c.input + "\n\nExpected output\n" + c.expected
-                + (r == null ? "" : "\n\nActual output\n" + r.stdout
-                + (r.stderr.isEmpty() ? "" : "\n\nStandard error\n" + r.stderr) + "\n\nExit code   " + r.exitCode));
+        String note = "Failed".equals(status(i)) ? resultComparison.firstDifference(c.expected, r.stdout) : status(i);
+        difference.setText(note);
+        difference.setToolTipText(note);
+        expected.setText(c.expected); expected.setCaretPosition(0);
+        actual.setText(r == null ? "" : r.stdout); actual.setCaretPosition(0);
+        details.setText("Input\n" + c.input + (r == null ? "" : "\n\nExit code   " + r.exitCode
+                + (r.stderr.isEmpty() ? "" : "\n\nStandard error\n" + r.stderr)));
         details.setCaretPosition(0);
     }
 

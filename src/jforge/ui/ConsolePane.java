@@ -12,7 +12,7 @@ final class ConsolePane extends JPanel {
     private final JTextField input = new JTextField();
     private final JButton send = new JButton("Send");
     private final JButton eof = new JButton("End input");
-    private final JLabel label = new JLabel("  stdin  ");
+    private final JLabel label = new JLabel("  Program input  ");
     private final Timer timer = new Timer(65, e -> flush());
     private ProgramRun session;
 
@@ -28,6 +28,7 @@ final class ConsolePane extends JPanel {
         JPanel bar = new JPanel(new BorderLayout(6, 0));
         bar.setBorder(BorderFactory.createEmptyBorder(5, 6, 5, 6));
         bar.add(label, BorderLayout.WEST);
+        label.setLabelFor(input);
         bar.add(input);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 3, 0));
         buttons.add(send);

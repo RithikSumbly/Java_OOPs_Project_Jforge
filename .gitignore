@@ -3,3 +3,4 @@ build/
 *.class
 *.zip
 .DS_Store
+report/previous-version/
